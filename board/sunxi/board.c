@@ -44,9 +44,12 @@
 #include <spl.h>
 #include <sy8106a.h>
 #include <asm/setup.h>
-#if defined(CONFIG_MACH_SUNIV) && defined(CONFIG_SUNIV_OLED)
+#if defined(CONFIG_MACH_SUNIV) && \
+	(defined(CONFIG_SUNIV_OLED) || defined(CONFIG_SUNIV_AXP173))
 #include <i2c.h>
 #include <linux/errno.h>
+#endif
+#if defined(CONFIG_MACH_SUNIV) && defined(CONFIG_SUNIV_OLED)
 #include <version.h>
 #include <video_font.h>
 #endif
@@ -323,7 +326,11 @@ DECLARE_GLOBAL_DATA_PTR;
 void i2c_init_board(void)
 {
 #ifdef CONFIG_I2C0_ENABLE
-#if defined(CONFIG_MACH_SUN4I) || \
+#if defined(CONFIG_MACH_SUNIV)
+	sunxi_gpio_set_cfgpin(SUNXI_GPE(11), SUNIV_GPE_TWI0);
+	sunxi_gpio_set_cfgpin(SUNXI_GPE(12), SUNIV_GPE_TWI0);
+	clock_twi_onoff(0, 1);
+#elif defined(CONFIG_MACH_SUN4I) || \
     defined(CONFIG_MACH_SUN5I) || \
     defined(CONFIG_MACH_SUN7I) || \
     defined(CONFIG_MACH_SUN8I_R40)
@@ -835,6 +842,185 @@ int board_mmc_init(bd_t *bis)
 
 #ifdef CONFIG_SPL_BUILD
 
+#if defined(CONFIG_MACH_SUNIV) && defined(CONFIG_SUNIV_AXP173)
+#define AXP173_I2C_ADDR		0x34
+#define AXP173_REG_DCDC2_VOLT	0x23
+#define AXP173_REG_DCDC1_VOLT	0x26
+#define AXP173_REG_LDO4_VOLT	0x27
+#define AXP173_REG_LDO23_VOLT	0x28
+#define AXP173_REG_DCDC2_CTRL	0x10
+#define AXP173_REG_OUTPUT_CTRL	0x12
+/* DCDC1/2 and LDO4 use 700mV + code * 25mV; LDO2/3 use 1800mV + code * 100mV. */
+#define AXP173_DCDC2_1V1		0x10
+#define AXP173_DCDC1_3V3		0x68
+#define AXP173_LDO4_3V3		0x68
+#define AXP173_LDO2_2V5_LDO3_3V3	0x7f
+
+struct axp173_voltage_setting {
+	u8 reg;
+	u8 mask;
+	u8 value;
+	const char *name;
+};
+
+static int axp173_read(u8 reg, u8 *value)
+{
+	return i2c_read(AXP173_I2C_ADDR, reg, 1, value, 1);
+}
+
+static int axp173_write(u8 reg, u8 value)
+{
+	return i2c_write(AXP173_I2C_ADDR, reg, 1, &value, 1);
+}
+
+static int axp173_update_bits(u8 reg, u8 mask, u8 value)
+{
+	u8 current;
+	int ret;
+
+	ret = axp173_read(reg, &current);
+	if (ret)
+		return ret;
+
+	current = (current & ~mask) | (value & mask);
+	return axp173_write(reg, current);
+}
+
+static int axp173_set_dcdc2_voltage(u8 target)
+{
+	u8 current;
+	int ret;
+
+	ret = axp173_read(AXP173_REG_DCDC2_VOLT, &current);
+	if (ret)
+		return ret;
+
+	current &= 0x3f;
+	/* Bound the ramp to at most 63 steps, even if a write does not stick. */
+	while (current != target) {
+		if (current < target)
+			current++;
+		else
+			current--;
+
+		ret = axp173_update_bits(AXP173_REG_DCDC2_VOLT, 0x3f,
+					 current);
+		if (ret)
+			return ret;
+	}
+
+	return 0;
+}
+
+static int axp173_init(void)
+{
+	static const struct axp173_voltage_setting voltage[] = {
+		{ AXP173_REG_DCDC1_VOLT, 0x7f, AXP173_DCDC1_3V3, "DCDC1" },
+		{ AXP173_REG_LDO4_VOLT,  0x7f, AXP173_LDO4_3V3, "LDO4" },
+		{ AXP173_REG_LDO23_VOLT, 0xff,
+		  AXP173_LDO2_2V5_LDO3_3V3, "LDO2/LDO3" },
+	};
+	static const struct axp173_voltage_setting output[] = {
+		{ AXP173_REG_DCDC2_CTRL,  0x01, 0x01, "DCDC2" },
+		{ AXP173_REG_OUTPUT_CTRL, 0x1f, 0x1f,
+		  "DCDC1/LDO2/LDO3/LDO4/DCDC2" },
+	};
+	bool voltage_ok = true;
+	bool output_ok = true;
+	u8 current;
+	int ret;
+	int i;
+
+	ret = i2c_set_bus_num(0);
+	if (ret) {
+		printf("AXP173: select TWI0 failed: %d\n", ret);
+		return ret;
+	}
+	ret = i2c_probe(AXP173_I2C_ADDR);
+	if (ret) {
+		printf("AXP173: no response at 0x%02x: %d\n",
+		       AXP173_I2C_ADDR, ret);
+		return ret;
+	}
+
+	ret = axp173_set_dcdc2_voltage(AXP173_DCDC2_1V1);
+	if (ret) {
+		printf("AXP173: set DCDC2 voltage failed: %d\n", ret);
+		voltage_ok = false;
+	}
+
+	for (i = 0; i < ARRAY_SIZE(voltage); i++) {
+		ret = axp173_update_bits(voltage[i].reg, voltage[i].mask,
+					 voltage[i].value);
+		if (ret) {
+			printf("AXP173: set %s voltage failed: %d\n",
+			       voltage[i].name, ret);
+			voltage_ok = false;
+		}
+	}
+
+	ret = axp173_read(AXP173_REG_DCDC2_VOLT, &current);
+	if (ret) {
+		printf("AXP173: read DCDC2 voltage failed: %d\n", ret);
+		voltage_ok = false;
+	} else if ((current & 0x3f) != AXP173_DCDC2_1V1) {
+		printf("AXP173: DCDC2 voltage mismatch (0x%02x, want 0x%02x)\n",
+		       current & 0x3f, AXP173_DCDC2_1V1);
+		voltage_ok = false;
+	}
+
+	for (i = 0; i < ARRAY_SIZE(voltage); i++) {
+		ret = axp173_read(voltage[i].reg, &current);
+		if (ret) {
+			printf("AXP173: read %s voltage failed: %d\n",
+			       voltage[i].name, ret);
+			voltage_ok = false;
+		} else if ((current & voltage[i].mask) != voltage[i].value) {
+			printf("AXP173: %s voltage mismatch (0x%02x, want 0x%02x)\n",
+			       voltage[i].name, current & voltage[i].mask,
+			       voltage[i].value);
+			voltage_ok = false;
+		}
+	}
+
+	if (!voltage_ok) {
+		printf("AXP173: voltage verification failed; skipping output enables\n");
+		return -EIO;
+	}
+
+	for (i = 0; i < ARRAY_SIZE(output); i++) {
+		ret = axp173_update_bits(output[i].reg, output[i].mask,
+					 output[i].value);
+		if (ret) {
+			printf("AXP173: enable %s failed: %d\n",
+			       output[i].name, ret);
+			output_ok = false;
+			continue;
+		}
+
+		ret = axp173_read(output[i].reg, &current);
+		if (ret) {
+			printf("AXP173: verify %s enable failed: %d\n",
+			       output[i].name, ret);
+			output_ok = false;
+		} else if ((current & output[i].mask) != output[i].value) {
+			printf("AXP173: %s enable mismatch (0x%02x, want 0x%02x)\n",
+			       output[i].name, current & output[i].mask,
+			       output[i].value);
+			output_ok = false;
+		}
+	}
+
+	if (!output_ok)
+		return -EIO;
+
+	/* Allow the newly enabled outputs to settle before touching DRAM. */
+	udelay(1000);
+	puts("AXP173: DCDC2=1.1V LDO2=2.5V LDO3/DCDC1/LDO4=3.3V\n");
+	return 0;
+}
+#endif
+
 static void sunxi_spl_store_dram_size(phys_addr_t dram_size)
 {
 	struct boot_file_head *spl = get_spl_header(SPL_DT_HEADER_VERSION);
@@ -852,6 +1038,10 @@ static void sunxi_spl_store_dram_size(phys_addr_t dram_size)
 void sunxi_board_init(void)
 {
 	int power_failed = 0;
+
+#if defined(CONFIG_MACH_SUNIV) && defined(CONFIG_SUNIV_AXP173)
+	power_failed |= axp173_init();
+#endif
 
 #ifdef CONFIG_SY8106A_POWER
 	power_failed = sy8106a_set_vout1(CONFIG_SY8106A_VOUT1_VOLT);

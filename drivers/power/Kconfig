@@ -21,6 +21,17 @@ config SUNXI_NO_PMIC
 	---help---
 	Select this for boards which do not use a PMIC.
 
+config SUNIV_AXP173
+	bool "axp173 pmic support"
+	depends on MACH_SUNIV && SPL && !DM_I2C
+	select I2C0_ENABLE
+	select SPL_I2C_SUPPORT
+	select SPL_SERIAL_SUPPORT
+	help
+	  Configure the AXP173 connected to PE11/PE12 before SUNIV DRAM
+	  initialization. The board-specific code sets the required output
+	  voltages and enables the connected power rails.
+
 config AXP152_POWER
 	bool "axp152 pmic support"
 	depends on MACH_SUN5I

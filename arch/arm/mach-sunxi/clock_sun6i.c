@@ -42,7 +42,12 @@ void clock_init_safe(void)
 	writel(GENMASK(12, 0), &ccm->pll_lock_ctrl);
 #endif
 
+#ifdef CONFIG_SUNIV_AXP173
+	/* Keep the core on OSC24M until the PMIC voltages have been verified. */
+	writel(CPU_CLK_SRC_OSC24M << CPU_CLK_SRC_SHIFT, &ccm->cpu_axi_cfg);
+#else
 	clock_set_pll1(408000000);
+#endif
 
 	writel(PLL6_CFG_DEFAULT, &ccm->pll6_cfg);
 	while (!(readl(&ccm->pll6_cfg) & CCM_PLL6_CTRL_LOCK))

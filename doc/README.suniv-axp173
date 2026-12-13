@@ -1,0 +1,77 @@
+AXP173 on the F1C200S board
+==========================
+
+CONFIG_SUNIV_AXP173 selects the board's AXP173 power supply in the Sunxi
+PMIC choice. It requires legacy I2C and enables TWI0, SPL I2C and SPL serial
+diagnostics. TWI0 uses PE11 (SCL) and PE12 (SDA), mux function 3, and the
+PMIC's 7-bit address is 0x34. External I2C pull-ups and AXP173 Host Control
+mode are required. The OLED continues to use TWI2 on PD15/PD16.
+
+The configured rails are:
+
+    Rail    Supply                 Voltage    Register  Mask  Code
+    DCDC2   VDD-CORE                1100 mV    0x23      0x3f  0x10
+    LDO2    VCC-DRAM and AVCC       2500 mV    0x28      0xf0  0x70
+    LDO3    VCC-IO                  3300 mV    0x28      0x0f  0x0f
+    DCDC1   Board 3.3 V supply      3300 mV    0x26      0x7f  0x68
+    LDO4    Board 3.3 V supply      3300 mV    0x27      0x7f  0x68
+
+SPL runs from SRAM and keeps the CPU on OSC24M until the PMIC setup passes.
+After minimum clock, pinmux, timer and console setup, it probes the PMIC,
+ramps DCDC2 in 25 mV steps, programs the other voltage fields and reads all
+voltage settings back. Only after those checks pass does it set REG10 bit0
+and REG12 bits[4:0], read back the enables and wait 1 ms before DRAM setup.
+Reserved bits and EXTEN are preserved. A success message precedes DRAM:.
+CPU frequency is increased to CONFIG_SYS_CLK_FREQ after DRAM initialization.
+
+The F1C200S TWI divider uses its actual 100 MHz APB clock, established by
+clock_init_uart(). The existing 400 kHz bus request produces about 384.6 kHz
+with the available hardware divisors. Other sunxi platforms retain their
+existing 24 MHz input setting.
+
+An I2C error or readback mismatch is printed on the SPL UART. Any voltage
+failure skips all new output enables; initialization returns an error,
+and the normal boot sequence continues without increasing the CPU clock.
+This does not guarantee boot when a required supply is physically invalid.
+Software cannot fix the interval before BootROM and SPL begin executing.
+
+Build and host verification
+---------------------------
+
+From this U-Boot directory, using an absolute toolchain prefix:
+
+    export CROSS_COMPILE=/home/tsy/f1c200s/toolchain/bin/arm-buildroot-linux-uclibcgnueabi-
+    make ARCH=arm olddefconfig
+    make ARCH=arm -j4
+    python3 test/sunxi/test_axp173.py
+
+The tracked .config retains its existing boot arguments and other board
+settings. To instead load the named minimal configuration from scratch
+(the existing filename has no _defconfig suffix), use:
+
+    make ARCH=arm KBUILD_DEFCONFIG=f1c200s_squashfs_norflash defconfig
+    make ARCH=arm -j4
+
+The combined boot image is u-boot-sunxi-with-spl.bin. Updating u-boot.bin
+alone does not update this early PMIC code. The host test compiles the
+actual board PMIC routine and startup function with simulated registers;
+it checks voltage ramps, preserved bits, enable ordering, injected I2C
+failures, readback mismatches, boot continuation and CPU frequency gating.
+It does not emulate the physical I2C controller or measure output voltages.
+
+Board verification
+------------------
+
+1. On a cold boot, capture UART0 at 115200 baud. The AXP173 success message
+   must appear before DRAM:. Check the five output voltages with a meter.
+2. With a logic analyzer, check address 0x34 on PE11/PE12, SCL near
+   384.6 kHz, the voltage register writes/readbacks and subsequent enables.
+3. Verify repeated cold boots and warm resets, successful DRAM setup and
+   the existing TWI2 OLED banner.
+4. With PMIC communication unavailable on a test setup whose supplies
+   remain valid, verify the AXP173 error, continued DRAM boot attempt and
+   the existing Failed to set core voltage! message. Do not inject unsafe
+   supply voltages just to exercise this failure path.
+
+Register and pin definitions follow the SDK-root AXP173 Datasheet v1.12
+(sections 9.10/9.11) and F1C200S User Manual v1.2 (PE mux and TWI clock).

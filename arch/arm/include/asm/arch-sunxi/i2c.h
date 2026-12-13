@@ -26,7 +26,12 @@
 #define CONFIG_I2C_MVTWSI_BASE5 SUNXI_R_TWI_BASE
 #endif
 
-/* This is abp0-clk on sun4i/5i/7i / abp1-clk on sun6i/sun8i which is 24MHz */
+#ifdef CONFIG_MACH_SUNIV
+/* PLL6=600MHz, AHB=PLL6/3, APB=AHB/2, as set by clock_init_uart(). */
+#define CONFIG_SYS_TCLK		100000000
+#else
+/* APB clock for the TWI controllers on the other sunxi platforms. */
 #define CONFIG_SYS_TCLK		24000000
+#endif
 
 #endif

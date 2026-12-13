@@ -157,61 +157,6 @@ config MACH_SUNIV
 	select SUNXI_GEN_SUN6I
 	select SUPPORT_SPL
 
-config SUNIV_OLED
-	bool "Enable SSD1312 OLED banner on PD15/PD16"
-	depends on MACH_SUNIV
-	select I2C2_ENABLE
-	help
-	  Enable a small version banner on a 128x64 SSD1312/SSD1306-compatible
-	  OLED connected to hardware I2C2 on PD15 (SCL) and PD16 (SDA).
-	  The banner is drawn before the direct SPI flash boot path.
-
-config SUNIV_OLED_I2C_BUS
-	int "SUNIV OLED hardware I2C bus"
-	depends on SUNIV_OLED
-	default 2
-	help
-	  Hardware TWI controller number used by the boot OLED.
-
-config SUNIV_DIRECT_SPI_BOOT
-	bool "Directly boot zImage from SPI NOR"
-	depends on MACH_SUNIV && SPI_FLASH
-	select CMD_BOOTZ
-	select LAST_STAGE_INIT
-	help
-	  Skip the normal boot command path and directly read a DTB and zImage
-	  from SPI NOR before calling bootz.
-
-config SUNIV_DIRECT_SPI_BOOT_FDT_ADDR
-	hex "SUNIV direct boot FDT load address"
-	depends on SUNIV_DIRECT_SPI_BOOT
-	default 0x80C00000
-
-config SUNIV_DIRECT_SPI_BOOT_FDT_OFFS
-	hex "SUNIV direct boot FDT flash offset"
-	depends on SUNIV_DIRECT_SPI_BOOT
-	default 0x4B000
-
-config SUNIV_DIRECT_SPI_BOOT_FDT_SIZE
-	hex "SUNIV direct boot FDT read size"
-	depends on SUNIV_DIRECT_SPI_BOOT
-	default 0x5000
-
-config SUNIV_DIRECT_SPI_BOOT_KERNEL_ADDR
-	hex "SUNIV direct boot kernel load address"
-	depends on SUNIV_DIRECT_SPI_BOOT
-	default 0x80008000
-
-config SUNIV_DIRECT_SPI_BOOT_KERNEL_OFFS
-	hex "SUNIV direct boot kernel flash offset"
-	depends on SUNIV_DIRECT_SPI_BOOT
-	default 0x50000
-
-config SUNIV_DIRECT_SPI_BOOT_KERNEL_SIZE
-	hex "SUNIV direct boot kernel read size"
-	depends on SUNIV_DIRECT_SPI_BOOT
-	default 0x300000
-
 config MACH_SUN4I
 	bool "sun4i (Allwinner A10)"
 	select CPU_V7A
@@ -371,6 +316,61 @@ config MACH_SUN50I_H6
 	select DRAM_SUN50I_H6
 
 endchoice
+
+config SUNIV_OLED
+	bool "Enable SSD1312 OLED banner on PD15/PD16"
+	depends on MACH_SUNIV
+	select I2C2_ENABLE
+	help
+	  Enable a small version banner on a 128x64 SSD1312/SSD1306-compatible
+	  OLED connected to hardware I2C2 on PD15 (SCL) and PD16 (SDA).
+	  The banner is drawn before the direct SPI flash boot path.
+
+config SUNIV_OLED_I2C_BUS
+	int "SUNIV OLED hardware I2C bus"
+	depends on SUNIV_OLED
+	default 2
+	help
+	  Hardware TWI controller number used by the boot OLED.
+
+config SUNIV_DIRECT_SPI_BOOT
+	bool "Directly boot zImage from SPI NOR"
+	depends on MACH_SUNIV && SPI_FLASH
+	select CMD_BOOTZ
+	select LAST_STAGE_INIT
+	help
+	  Skip the normal boot command path and directly read a DTB and zImage
+	  from SPI NOR before calling bootz.
+
+config SUNIV_DIRECT_SPI_BOOT_FDT_ADDR
+	hex "SUNIV direct boot FDT load address"
+	depends on SUNIV_DIRECT_SPI_BOOT
+	default 0x80C00000
+
+config SUNIV_DIRECT_SPI_BOOT_FDT_OFFS
+	hex "SUNIV direct boot FDT flash offset"
+	depends on SUNIV_DIRECT_SPI_BOOT
+	default 0x4B000
+
+config SUNIV_DIRECT_SPI_BOOT_FDT_SIZE
+	hex "SUNIV direct boot FDT read size"
+	depends on SUNIV_DIRECT_SPI_BOOT
+	default 0x5000
+
+config SUNIV_DIRECT_SPI_BOOT_KERNEL_ADDR
+	hex "SUNIV direct boot kernel load address"
+	depends on SUNIV_DIRECT_SPI_BOOT
+	default 0x80008000
+
+config SUNIV_DIRECT_SPI_BOOT_KERNEL_OFFS
+	hex "SUNIV direct boot kernel flash offset"
+	depends on SUNIV_DIRECT_SPI_BOOT
+	default 0x50000
+
+config SUNIV_DIRECT_SPI_BOOT_KERNEL_SIZE
+	hex "SUNIV direct boot kernel read size"
+	depends on SUNIV_DIRECT_SPI_BOOT
+	default 0x300000
 
 # The sun8i SoCs share a lot, this helps to avoid a lot of "if A23 || A33"
 config MACH_SUN8I
